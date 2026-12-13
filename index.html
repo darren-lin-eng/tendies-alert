@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self' https://aldi-stranding.duckdns.org; form-action 'self' https://aldi-stranding.duckdns.org; base-uri 'none'">
+<meta name="theme-color" content="#efe4cf" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17130f" media="(prefers-color-scheme: dark)">
+<title>Darren’s Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System</title>
+<meta name="description" content="Get an email when the chicken tender sub goes on sale.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body class="goofy">
+<main class="wrap">
+  <h1 class="title">
+    <span>Darren’s</span>
+    <span>Magnificent</span>
+    <span>Public</span>
+    <span>Chicken</span>
+    <span>Tender</span>
+    <span>Submarine</span>
+    <span>Sandwich</span>
+    <span>Discount</span>
+    <span>Notification</span>
+    <span>System</span>
+  </h1>
+
+  <form id="signup" class="ticket" method="post" action="https://aldi-stranding.duckdns.org/tendies/api/subscribe" novalidate>
+    <label for="email" class="sr-only">Email address</label>
+    <div class="row">
+      <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required maxlength="254" placeholder="your email" aria-describedby="status">
+      <button type="submit">Alert me</button>
+    </div>
+    <div class="hp" aria-hidden="true">
+      <label for="website">Leave this empty</label>
+      <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </form>
+</main>
+</body>
+</html>
