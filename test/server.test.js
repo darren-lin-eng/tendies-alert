@@ -5,19 +5,19 @@ import { openDb } from '../src/db.js';
 import { buildMessage } from '../src/mail.js';
 import { createApp, normalizeEmail } from '../src/server.js';
 
-async function start({ failMail = false } = {}) {
+async function start({ failMail = false, notifyToken = '' } = {}) {
   const db = openDb(':memory:');
   const sent = [];
   const mailer = {
     mode: 'test',
     async send(msg) { if (failMail) throw new Error('smtp down'); sent.push(msg); },
   };
-  const server = createServer(createApp({ db, mailer, publicUrl: 'https://alerts.test' }));
+  const server = createServer(createApp({ db, mailer, publicUrl: 'https://alerts.test', notifyToken }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const post = (path, body, ip = '10.0.0.1') => fetch(base + path, {
+  const post = (path, body, ip = '10.0.0.1', extra = {}) => fetch(base + path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Real-IP': ip },
+    headers: { 'Content-Type': 'application/json', 'X-Real-IP': ip, ...extra },
     body: JSON.stringify(body),
   });
   const form = (path, fields) => fetch(base + path, {
@@ -28,6 +28,7 @@ async function start({ failMail = false } = {}) {
   return { db, sent, base, post, form, close: () => server.close() };
 }
 
+const settle = () => new Promise((r) => setTimeout(r, 50));
 const tokenFrom = (text, path) => text.match(new RegExp(`${path}\\?t=([A-Za-z0-9_-]+)`))[1];
 
 test('normalizes and validates addresses', () => {
@@ -128,11 +129,55 @@ test('serves the page with security headers', async (t) => {
   const res = await fetch(app.base + '/');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
-  assert.match(await res.text(), /not affiliated with or endorsed by Publix/i);
+  assert.match(await res.text(), /Magnificent/);
 });
 
 test('builds a dot-stuffed message and rejects header injection', () => {
   const m = buildMessage({ from: 'Alerts <a@b.com>', to: 'c@d.com', subject: 'Hi', text: 'one\n.two' });
   assert.match(m, /\r\n\.\.two$/);
   assert.throws(() => buildMessage({ from: 'a@b.com', to: 'c@d.com\r\nBcc: e@f.com', subject: 'x', text: '' }));
+});
+
+test('Aldi Stranding sale reports email confirmed subscribers once', async (t) => {
+  const key = 'k'.repeat(32);
+  const app = await start({ notifyToken: key });
+  t.after(app.close);
+  const auth = { Authorization: `Bearer ${key}` };
+  const until = new Date(Date.now() + 5 * 86400_000).toISOString();
+  const sale = { saleId: 'publix-chicken-tender-sub:' + until, name: 'Chicken Tender Sub', price: 8.99, until };
+
+  // Without the key the endpoint doesn't exist.
+  let res = await app.post('/api/notify', sale);
+  assert.equal(res.status, 404);
+  res = await app.post('/api/notify', sale, '10.0.0.1', { Authorization: 'Bearer wrong' });
+  assert.equal(res.status, 404);
+  res = await app.post('/api/notify', { ...sale, until: '2001-01-01T00:00:00Z' }, '10.0.0.1', auth);
+  assert.equal(res.status, 400);
+
+  // One confirmed and one unconfirmed subscriber.
+  await app.post('/api/subscribe', { email: 'yes@mail.com' }, '10.0.1.1');
+  await app.form('/confirm', { t: tokenFrom(app.sent[0].text, '/confirm') });
+  await app.post('/api/subscribe', { email: 'maybe@mail.com' }, '10.0.1.2');
+  app.sent.length = 0;
+
+  res = await app.post('/api/notify', sale, '10.0.0.1', auth);
+  assert.equal(res.status, 202);
+  await settle();
+  assert.equal(app.sent.length, 1);
+  assert.equal(app.sent[0].to, 'yes@mail.com');
+  assert.match(app.sent[0].subject, /\$8\.99/);
+  assert.match(app.sent[0].text, /unsubscribe\?t=/);
+  assert.match(app.sent[0].headers['List-Unsubscribe'], /^<https:\/\/alerts\.test\/unsubscribe\?t=/);
+
+  // Reported again: nobody gets it twice.
+  await app.post('/api/notify', sale, '10.0.0.1', auth);
+  await settle();
+  assert.equal(app.sent.length, 1);
+
+  // Someone who confirms mid-sale gets the running sale.
+  const confirm = app.db.prepare("SELECT confirm_token FROM subscribers WHERE email = 'maybe@mail.com'").get().confirm_token;
+  await app.form('/confirm', { t: confirm });
+  await settle();
+  assert.equal(app.sent.length, 2);
+  assert.equal(app.sent[1].to, 'maybe@mail.com');
 });

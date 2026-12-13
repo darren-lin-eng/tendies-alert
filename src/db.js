@@ -24,7 +24,27 @@ export function openDb(file = process.env.DB_PATH || resolve(here, '../data/tend
       confirm_sent_at TEXT,
       confirmed_at  TEXT
     );
+
+    -- A sale Aldi Stranding reported, one row per weekly ad. Kept until the sale ends.
+    CREATE TABLE IF NOT EXISTS sales (
+      sale_id    TEXT PRIMARY KEY,
+      name       TEXT NOT NULL,
+      price      REAL,
+      deal       TEXT,
+      from_at    TEXT,
+      until      TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    -- Who already got which sale, so a repeated report or a restart never emails anyone twice.
+    CREATE TABLE IF NOT EXISTS deliveries (
+      sale_id       TEXT NOT NULL REFERENCES sales(sale_id) ON DELETE CASCADE,
+      subscriber_id INTEGER NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+      sent_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      PRIMARY KEY (sale_id, subscriber_id)
+    );
   `);
+  db.exec('PRAGMA foreign_keys = ON;');
   return db;
 }
 
@@ -32,6 +52,7 @@ export function openDb(file = process.env.DB_PATH || resolve(here, '../data/tend
 export const PENDING_DAYS = 7;
 
 export function purgeStale(db) {
+  db.prepare("DELETE FROM sales WHERE until < strftime('%Y-%m-%dT%H:%M:%fZ','now')").run();
   return db.prepare(
     `DELETE FROM subscribers WHERE confirmed_at IS NULL
        AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?)`

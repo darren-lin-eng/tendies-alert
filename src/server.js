@@ -1,10 +1,11 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, PENDING_DAYS, purgeStale } from './db.js';
 import { createMailer } from './mail.js';
+import { createAlerts, parseSale } from './alerts.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(here, '../public');
@@ -75,8 +76,16 @@ const actionPage = (title, text, action, token, button) =>
 
 const notePage = (title, text) => page(title, `<h1>${esc(title)}</h1>\n<p class="lede">${esc(text)}</p>\n<p><a href="/">Back to the signup page</a></p>`);
 
-export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL } = {}) {
+export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL, notifyToken = process.env.NOTIFY_TOKEN || '' } = {}) {
   const base = (publicUrl || `http://localhost:${process.env.PORT || 8140}`).replace(/\/$/, '');
+  const alerts = createAlerts({ db, mailer, base });
+  /** Aldi Stranding's key for /api/notify. No key set: the endpoint doesn't exist. */
+  const notifyAllowed = (req) => {
+    if (notifyToken.length < 24) return false;
+    const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer /, ''));
+    const want = Buffer.from(notifyToken);
+    return got.length === want.length && timingSafeEqual(got, want);
+  };
   const files = Object.fromEntries(
     Object.entries(STATIC).map(([p, [file, type]]) => [p, { body: readFileSync(join(PUBLIC_DIR, file)), type }])
   );
@@ -160,7 +169,10 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
     });
   }
 
-  return async function handler(req, res) {
+  handler.alerts = alerts;
+  return handler;
+
+  async function handler(req, res) {
     const send = (status, body, type = 'text/html; charset=utf-8', extra = {}) => {
       res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
       res.end(body);
@@ -193,6 +205,14 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
 
       if (req.method === 'POST') {
         const raw = await readBody(req);
+        if (path === '/api/notify') {
+          if (!notifyAllowed(req)) return json(404, { status: 'error', message: 'Not found.' });
+          let body;
+          try { body = JSON.parse(raw); } catch { return json(400, { status: 'error', message: 'Send JSON.' }); }
+          const { sale, error } = parseSale(body);
+          if (error) return json(400, { status: 'error', message: error });
+          return json(202, { status: 'sending', subscribers: alerts.report(sale) });
+        }
         if (path === '/api/subscribe') {
           const ctype = String(req.headers['content-type'] || '');
           // Plain form post: the page works without JavaScript, answering with a page instead of JSON.
@@ -218,6 +238,7 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
           const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
           if (!row) return send(404, notePage('Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'));
           q.confirm.run(row.id);
+          alerts.deliver(); // a sale that's already running goes out to them right away
           return send(200, notePage('You’re on the list', 'You’ll get one email the week the chicken tender sub is on sale. Every alert has an unsubscribe link.'));
         }
         if (path === '/unsubscribe') {
@@ -232,7 +253,7 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
       console.error(err);
       return json(500, { status: 'error', message: 'Something went wrong on our end. Try again in a few minutes.' });
     }
-  };
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -242,7 +263,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const host = process.env.HOST || '127.0.0.1';
   purgeStale(db);
   setInterval(() => purgeStale(db), 6 * 3600_000).unref();
-  createServer(createApp({ db, mailer })).listen(port, host, () => {
+  const app = createApp({ db, mailer });
+  // Hourly retry for alerts a mail outage held back.
+  setInterval(() => app.alerts.deliver(), 3600_000).unref();
+  app.alerts.deliver();
+  createServer(app).listen(port, host, () => {
     console.log(`tendies-alert on http://${host}:${port} (mail: ${mailer.mode})`);
   });
 }

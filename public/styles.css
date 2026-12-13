@@ -203,3 +203,54 @@ footer p { margin: 0; }
   .ticket { border-top-style: dashed; }
   button { border: 2px solid ButtonText; }
 }
+
+/* ---------- The big goofy title ---------- */
+:root {
+  --ketchup: #c8361d;
+  --mustard: #cf8c00;
+  --lettuce: #3f8a2a;
+  --pickle: #6d7f1c;
+  --drop: #231c14;
+  --goofy: "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Marker Felt", "Segoe Print", cursive;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ketchup: #ff6a4a; --mustard: #ffc53d; --lettuce: #7ccf4f; --pickle: #c3d45a; --drop: #000; }
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.goofy .wrap { max-width: 64rem; padding-top: var(--s3); }
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1em .3em;
+  margin: 0 0 var(--s4);
+  font: 700 clamp(1.9rem, 8.6vw, 5.6rem)/1.05 var(--goofy);
+  letter-spacing: -.01em;
+}
+.title span {
+  display: inline-block;
+  color: var(--ketchup);
+  text-shadow: .045em .045em 0 var(--drop);
+  transform: rotate(-3deg);
+  animation: bob 2.4s ease-in-out infinite;
+}
+.title span:nth-child(4n+2) { color: var(--mustard); transform: rotate(2.5deg) translateY(.06em); animation-delay: -.6s; }
+.title span:nth-child(4n+3) { color: var(--lettuce); transform: rotate(-1.5deg) translateY(-.04em); animation-delay: -1.2s; }
+.title span:nth-child(4n)   { color: var(--pickle); transform: rotate(4deg); animation-delay: -1.8s; }
+.title span:first-child { color: var(--text); }
+
+@keyframes bob {
+  50% { translate: 0 -.06em; }
+}
+
+.goofy .ticket { max-width: 36rem; }
+.goofy input::placeholder { color: var(--muted); opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .title span { animation: none; }
+}

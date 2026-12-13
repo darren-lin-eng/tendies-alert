@@ -1,10 +1,11 @@
-# Sub Sale Alert (tendies-alert)
+# Darren's Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System (tendies-alert)
 
-A one-page signup for an email when the Publix chicken tender sub goes on sale. Independent; not affiliated with Publix.
+A one-page signup for an email when the Publix chicken tender sub goes on sale. Aldi Stranding spots the sale in the weekly ad and tells this app, which emails everyone on the list. Independent; not affiliated with Publix.
 
 - `public/`: the page (`index.html`, `styles.css`, `app.js`). Works without JavaScript too.
 - `src/server.js`: Node HTTP server, no dependencies. Serves the page and handles signup, confirm and unsubscribe.
-- `src/db.js`: SQLite (`node:sqlite`), one `subscribers` table.
+- `src/db.js`: SQLite (`node:sqlite`): `subscribers`, `sales` and `deliveries` (who got which sale).
+- `src/alerts.js`: takes sale reports and emails every confirmed subscriber once per sale.
 - `src/mail.js`: minimal SMTP client (implicit TLS, port 465). Without `SMTP_HOST` in development, mail is printed to the console.
 - `deploy/`: systemd unit, nginx site and scripts for the Oracle server (same pattern as Aldi Stranding).
 
@@ -15,7 +16,6 @@ A one-page signup for an email when the Publix chicken tender sub goes on sale. 
 3. `/unsubscribe?t=…` shows a button that deletes the row. `POST /unsubscribe?t=…` also works as RFC 8058 one-click unsubscribe for mail apps.
 4. Unconfirmed rows are deleted after 7 days. Confirmation mail to a pending address is resent at most every 10 minutes. Per-IP limits in the app and in nginx, plus a honeypot field.
 
-Only confirmed rows (`confirmed_at IS NOT NULL`) should ever get alerts. Each alert should include `PUBLIC_URL/unsubscribe?t=<unsub_token>` in the body and in `List-Unsubscribe` / `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
 
 ## Run locally
 
@@ -34,6 +34,16 @@ Node 22.13 or newer. The database goes to `data/tendies-alert.db` (ignored by gi
 
 Secrets live only on the server. Never commit `.env` files or the database.
 
-## Not built yet
+## Sale alerts from Aldi Stranding
 
-Sending the sale alerts themselves: something (e.g. the Aldi Stranding weekly-ad check) needs to notice the sale and email confirmed subscribers once per sale.
+After each weekly-ad reload, Aldi Stranding (`supply-run/server/src/tendies.js`) looks for the chicken tender sub in the Publix ad and posts one report per ad week:
+
+```
+POST http://127.0.0.1:8140/api/notify
+Authorization: Bearer <NOTIFY_TOKEN>
+{ "saleId": "publix-chicken-tender-sub:<ad end>", "name": "...", "price": 8.99, "deal": null, "from": "<ISO>", "until": "<ISO>" }
+```
+
+This app answers 202 and emails every confirmed subscriber who hasn't had that sale yet, each with an unsubscribe link and one-click `List-Unsubscribe` headers. Repeat reports send nothing new. Someone who confirms during a sale gets it right away. Failed sends are retried hourly.
+
+`/api/notify` is a 404 without the key, and nginx blocks it from the internet, so only Aldi Stranding on the same server can reach it. `server-setup.sh` generates `NOTIFY_TOKEN` once and copies it into Aldi Stranding's settings as `TENDIES_URL` and `TENDIES_TOKEN`. Deploy Aldi Stranding with `tendies.js` first, then this app.

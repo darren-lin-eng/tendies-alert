@@ -31,6 +31,24 @@ fi
 chmod 600 "$ETC/tendies-alert.env"
 sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=https://$DOMAIN|" "$ETC/tendies-alert.env"
 
+# Shared key Aldi Stranding uses to report sales to /api/notify. Made once, copied into its settings.
+if ! grep -qE '^NOTIFY_TOKEN=.{24,}' "$ETC/tendies-alert.env"; then
+  say "Generating the Aldi Stranding sale-report key"
+  sed -i '/^NOTIFY_TOKEN=/d' "$ETC/tendies-alert.env"
+  echo "NOTIFY_TOKEN=$(openssl rand -hex 24)" >> "$ETC/tendies-alert.env"
+fi
+NOTIFY_TOKEN=$(grep -E '^NOTIFY_TOKEN=' "$ETC/tendies-alert.env" | cut -d= -f2-)
+if [[ -f /etc/supply-run/supply-run.env ]]; then
+  if ! grep -qxF "TENDIES_TOKEN=$NOTIFY_TOKEN" /etc/supply-run/supply-run.env; then
+    say "Giving Aldi Stranding the sale-report key"
+    sed -i '/^TENDIES_TOKEN=/d; /^TENDIES_URL=/d' /etc/supply-run/supply-run.env
+    { echo "TENDIES_URL=http://127.0.0.1:8140/api/notify"; echo "TENDIES_TOKEN=$NOTIFY_TOKEN"; } >> /etc/supply-run/supply-run.env
+    systemctl try-restart supply-run.service || true
+  fi
+else
+  echo "Aldi Stranding isn't installed here: it can't report sales until it is (then re-run this)."
+fi
+
 if [[ ! -f "$ETC/lego.env" ]]; then
   say "Writing certificate settings (reusing the existing DuckDNS token and lego account email)"
   umask 077
