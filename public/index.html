@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#efe4cf" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17130f" media="(prefers-color-scheme: dark)">
+<title>Chicken tender sub sale alert · Sub Sale Alert</title>
+<meta name="description" content="Get one email the week the Publix chicken tender sub goes on sale. Free, no spam, unsubscribe anytime. Not affiliated with Publix.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <p class="mark">Sub Sale Alert</p>
+
+  <h1>Get an email when the chicken tender sub goes on sale.</h1>
+  <p class="lede">The Publix chicken tender sub goes on sale every so often, usually for a week at a time in the weekly ad. Leave your email and you’ll get one message that week with the sale price and dates.</p>
+
+  <form id="signup" class="ticket" method="post" action="/api/subscribe" novalidate>
+    <label for="email">Email address</label>
+    <div class="row">
+      <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required maxlength="254" aria-describedby="status">
+      <button type="submit">Alert me</button>
+    </div>
+    <div class="hp" aria-hidden="true">
+      <label for="website">Leave this empty</label>
+      <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </form>
+
+  <h2>What happens next</h2>
+  <dl class="steps">
+    <div>
+      <dt>You confirm</dt>
+      <dd>You get an email with a link. Nothing else is sent until you click it, and unconfirmed addresses are deleted after 7 days.</dd>
+    </div>
+    <div>
+      <dt>The sub goes on sale</dt>
+      <dd>When the weekly ad lists it on sale, you get one email with the price and the dates. Ads differ by region, so check your store’s.</dd>
+    </div>
+    <div>
+      <dt>You leave whenever</dt>
+      <dd>Every email has an unsubscribe link. Unsubscribing deletes your address.</dd>
+    </div>
+  </dl>
+
+  <p class="privacy">Your email is used for these alerts and nothing else. It isn’t shared or sold. This site sets no cookies and runs no analytics.</p>
+
+  <footer>
+    <p>An independent site. Not affiliated with or endorsed by Publix Super Markets, Inc.</p>
+  </footer>
+</main>
+</body>
+</html>

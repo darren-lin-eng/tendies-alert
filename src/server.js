@@ -1,0 +1,248 @@
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb, PENDING_DAYS, purgeStale } from './db.js';
+import { createMailer } from './mail.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = join(here, '../public');
+
+/** Don't resend a confirmation email to the same pending address more often than this. */
+const RESEND_MS = 10 * 60_000;
+/** Signup attempts allowed per client address per window. nginx rate-limits too. */
+const IP_LIMIT = 6;
+const IP_WINDOW_MS = 15 * 60_000;
+
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/robots.txt': ['robots.txt', 'text/plain; charset=utf-8'],
+};
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+};
+
+const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const newToken = () => randomBytes(32).toString('base64url');
+
+export function normalizeEmail(v) {
+  if (typeof v !== 'string') return null;
+  const e = v.trim().toLowerCase();
+  return e.length <= 254 && EMAIL_RE.test(e) ? e : null;
+}
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The confirm and unsubscribe pages: same look as the landing page, rendered on the server. */
+function page(title, body) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>${esc(title)} · Sub Sale Alert</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<main class="wrap">
+<p class="mark"><a href="/">Sub Sale Alert</a></p>
+${body}
+</main>
+</body>
+</html>`;
+}
+
+const actionPage = (title, text, action, token, button) =>
+  page(title, `<h1>${esc(title)}</h1>
+<p class="lede">${esc(text)}</p>
+<form method="post" action="${action}" class="stack">
+<input type="hidden" name="t" value="${esc(token)}">
+<button type="submit">${esc(button)}</button>
+</form>`);
+
+const notePage = (title, text) => page(title, `<h1>${esc(title)}</h1>\n<p class="lede">${esc(text)}</p>\n<p><a href="/">Back to the signup page</a></p>`);
+
+export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL } = {}) {
+  const base = (publicUrl || `http://localhost:${process.env.PORT || 8140}`).replace(/\/$/, '');
+  const files = Object.fromEntries(
+    Object.entries(STATIC).map(([p, [file, type]]) => [p, { body: readFileSync(join(PUBLIC_DIR, file)), type }])
+  );
+  const hits = new Map();
+
+  const q = {
+    byEmail: db.prepare('SELECT * FROM subscribers WHERE email = ?'),
+    byConfirm: db.prepare('SELECT * FROM subscribers WHERE confirm_token = ?'),
+    byUnsub: db.prepare('SELECT * FROM subscribers WHERE unsub_token = ?'),
+    insert: db.prepare('INSERT INTO subscribers (email, confirm_token, unsub_token) VALUES (?, ?, ?)'),
+    sent: db.prepare("UPDATE subscribers SET confirm_sent_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"),
+    confirm: db.prepare("UPDATE subscribers SET confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), confirm_token = NULL WHERE id = ?"),
+    remove: db.prepare('DELETE FROM subscribers WHERE id = ?'),
+  };
+
+  function limited(ip) {
+    const now = Date.now();
+    const recent = (hits.get(ip) || []).filter((t) => now - t < IP_WINDOW_MS);
+    recent.push(now);
+    hits.set(ip, recent);
+    if (hits.size > 10_000) hits.clear();
+    return recent.length > IP_LIMIT;
+  }
+
+  async function sendConfirmation(row) {
+    await mailer.send({
+      to: row.email,
+      subject: 'Confirm your chicken tender sub sale alert',
+      text: [
+        'Someone, hopefully you, asked for an email when the Publix chicken tender sub goes on sale.',
+        '',
+        'Confirm here:',
+        `${base}/confirm?t=${row.confirm_token}`,
+        '',
+        `If this wasn't you, ignore this email. Unconfirmed addresses are deleted after ${PENDING_DAYS} days.`,
+        '',
+        'Sub Sale Alert is an independent site and is not affiliated with Publix.',
+      ].join('\n'),
+    });
+    q.sent.run(row.id);
+  }
+
+  async function subscribe(body, ip) {
+    if (limited(ip)) return [429, { status: 'error', message: 'Too many tries from this connection. Wait 15 minutes and try again.' }];
+    // Hidden field people never see; bots fill it in. Pretend it worked.
+    if (body.website) return [200, { status: 'pending' }];
+    const email = normalizeEmail(body.email);
+    if (!email) return [400, { status: 'error', message: 'That doesn’t look like an email address. Check for typos.' }];
+
+    let row = q.byEmail.get(email);
+    if (row?.confirmed_at) return [200, { status: 'already' }];
+    if (row) {
+      const last = row.confirm_sent_at ? Date.parse(row.confirm_sent_at) : 0;
+      if (Date.now() - last > RESEND_MS) await sendConfirmation(row);
+      return [200, { status: 'pending' }];
+    }
+
+    q.insert.run(email, newToken(), newToken());
+    row = q.byEmail.get(email);
+    try {
+      await sendConfirmation(row);
+    } catch (err) {
+      console.error('confirmation email failed:', err.message);
+      q.remove.run(row.id);
+      return [502, { status: 'error', message: 'The confirmation email couldn’t be sent. Try again in a few minutes.' }];
+    }
+    return [200, { status: 'pending' }];
+  }
+
+  function readBody(req, limit = 8 * 1024) {
+    return new Promise((res, rej) => {
+      let size = 0;
+      const chunks = [];
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > limit) { rej(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); return; }
+        chunks.push(c);
+      });
+      req.on('end', () => res(Buffer.concat(chunks).toString('utf8')));
+      req.on('error', rej);
+    });
+  }
+
+  return async function handler(req, res) {
+    const send = (status, body, type = 'text/html; charset=utf-8', extra = {}) => {
+      res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
+      res.end(body);
+    };
+    const json = (status, obj) => send(status, JSON.stringify(obj), 'application/json; charset=utf-8');
+
+    try {
+      const url = new URL(req.url, 'http://x');
+      const path = url.pathname;
+      const ip = req.headers['x-real-ip'] || req.socket.remoteAddress || '';
+
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        const f = files[path];
+        if (f) return send(200, req.method === 'HEAD' ? '' : f.body, f.type, { 'Cache-Control': 'public, max-age=300' });
+        if (path === '/api/health') return json(200, { ok: true });
+        const t = url.searchParams.get('t') || '';
+        if (path === '/confirm') {
+          const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
+          if (!row) return send(404, notePage('Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'));
+          // A button, not an automatic confirm: mail scanners open links without a person clicking them.
+          return send(200, actionPage('One more click', `Confirm alerts for ${row.email}.`, '/confirm', t, 'Confirm my alert'));
+        }
+        if (path === '/unsubscribe') {
+          const row = TOKEN_RE.test(t) && q.byUnsub.get(t);
+          if (!row) return send(404, notePage('Already unsubscribed', 'This address isn’t on the list. Nothing more will be sent to it.'));
+          return send(200, actionPage('Unsubscribe', `Stop alerts to ${row.email} and delete the address.`, '/unsubscribe', t, 'Unsubscribe and delete'));
+        }
+        return send(404, notePage('Not found', 'There’s nothing at this address.'));
+      }
+
+      if (req.method === 'POST') {
+        const raw = await readBody(req);
+        if (path === '/api/subscribe') {
+          const ctype = String(req.headers['content-type'] || '');
+          // Plain form post: the page works without JavaScript, answering with a page instead of JSON.
+          if (ctype.startsWith('application/x-www-form-urlencoded')) {
+            const [status, out] = await subscribe(Object.fromEntries(new URLSearchParams(raw)), ip);
+            const [title, text] = out.status === 'pending'
+              ? ['Check your inbox', 'Click the link in the email we just sent to turn on the alert. It can take a few minutes, and may land in spam.']
+              : out.status === 'already'
+                ? ['Already signed up', 'That address is already on the list. You’ll get an email the week the sub is on sale.']
+                : ['That didn’t work', out.message];
+            return send(status, notePage(title, text));
+          }
+          if (!ctype.startsWith('application/json')) return json(415, { status: 'error', message: 'Send JSON.' });
+          let body;
+          try { body = JSON.parse(raw) || {}; } catch { return json(400, { status: 'error', message: 'Send JSON.' }); }
+          const [status, out] = await subscribe(body, ip);
+          return json(status, out);
+        }
+        // Form posts from the confirm/unsubscribe pages, and one-click unsubscribe (RFC 8058) from mail apps.
+        const form = new URLSearchParams(raw);
+        const t = form.get('t') || url.searchParams.get('t') || '';
+        if (path === '/confirm') {
+          const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
+          if (!row) return send(404, notePage('Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'));
+          q.confirm.run(row.id);
+          return send(200, notePage('You’re on the list', 'You’ll get one email the week the chicken tender sub is on sale. Every alert has an unsubscribe link.'));
+        }
+        if (path === '/unsubscribe') {
+          const row = TOKEN_RE.test(t) && q.byUnsub.get(t);
+          if (row) q.remove.run(row.id);
+          return send(200, notePage('Unsubscribed', 'Your address has been deleted. No more alerts will be sent.'));
+        }
+      }
+      return send(405, notePage('Not allowed', 'That request method isn’t supported here.'), 'text/html; charset=utf-8', { Allow: 'GET, HEAD, POST' });
+    } catch (err) {
+      if (err.status === 413) return json(413, { status: 'error', message: 'Request too large.' });
+      console.error(err);
+      return json(500, { status: 'error', message: 'Something went wrong on our end. Try again in a few minutes.' });
+    }
+  };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const db = openDb();
+  const mailer = createMailer();
+  const port = Number(process.env.PORT || 8140);
+  const host = process.env.HOST || '127.0.0.1';
+  purgeStale(db);
+  setInterval(() => purgeStale(db), 6 * 3600_000).unref();
+  createServer(createApp({ db, mailer })).listen(port, host, () => {
+    console.log(`tendies-alert on http://${host}:${port} (mail: ${mailer.mode})`);
+  });
+}

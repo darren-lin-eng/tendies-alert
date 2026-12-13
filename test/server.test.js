@@ -1,0 +1,138 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { openDb } from '../src/db.js';
+import { buildMessage } from '../src/mail.js';
+import { createApp, normalizeEmail } from '../src/server.js';
+
+async function start({ failMail = false } = {}) {
+  const db = openDb(':memory:');
+  const sent = [];
+  const mailer = {
+    mode: 'test',
+    async send(msg) { if (failMail) throw new Error('smtp down'); sent.push(msg); },
+  };
+  const server = createServer(createApp({ db, mailer, publicUrl: 'https://alerts.test' }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, ip = '10.0.0.1') => fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Real-IP': ip },
+    body: JSON.stringify(body),
+  });
+  const form = (path, fields) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+  });
+  return { db, sent, base, post, form, close: () => server.close() };
+}
+
+const tokenFrom = (text, path) => text.match(new RegExp(`${path}\\?t=([A-Za-z0-9_-]+)`))[1];
+
+test('normalizes and validates addresses', () => {
+  assert.equal(normalizeEmail('  Pat@Mail.COM '), 'pat@mail.com');
+  assert.equal(normalizeEmail('not-an-email'), null);
+  assert.equal(normalizeEmail('a@b'), null);
+  assert.equal(normalizeEmail('x@y.com\r\nBcc: z@q.com'), null);
+  assert.equal(normalizeEmail(42), null);
+});
+
+test('signup, confirm, already, unsubscribe', async (t) => {
+  const app = await start();
+  t.after(app.close);
+
+  let res = await app.post('/api/subscribe', { email: 'Pat@Mail.com' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { status: 'pending' });
+  assert.equal(app.sent.length, 1);
+  assert.equal(app.sent[0].to, 'pat@mail.com');
+  const confirm = tokenFrom(app.sent[0].text, '/confirm');
+
+  // Asking again right away doesn't send a second email.
+  res = await app.post('/api/subscribe', { email: 'pat@mail.com' });
+  assert.deepEqual(await res.json(), { status: 'pending' });
+  assert.equal(app.sent.length, 1);
+
+  // Opening the link shows a button; it doesn't confirm by itself.
+  res = await fetch(`${app.base}/confirm?t=${confirm}`);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Confirm my alert/);
+  assert.equal(app.db.prepare('SELECT confirmed_at FROM subscribers').get().confirmed_at, null);
+
+  res = await app.form('/confirm', { t: confirm });
+  assert.match(await res.text(), /on the list/);
+  assert.ok(app.db.prepare('SELECT confirmed_at FROM subscribers').get().confirmed_at);
+
+  // The link only works once.
+  res = await fetch(`${app.base}/confirm?t=${confirm}`);
+  assert.equal(res.status, 404);
+
+  res = await app.post('/api/subscribe', { email: 'pat@mail.com' });
+  assert.deepEqual(await res.json(), { status: 'already' });
+
+  const unsub = app.db.prepare('SELECT unsub_token FROM subscribers').get().unsub_token;
+  res = await fetch(`${app.base}/unsubscribe?t=${unsub}`);
+  assert.match(await res.text(), /Unsubscribe and delete/);
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 1);
+
+  // One-click unsubscribe (RFC 8058) posts to the URL with the token in the query.
+  res = await fetch(`${app.base}/unsubscribe?t=${unsub}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'List-Unsubscribe=One-Click',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
+});
+
+test('rejects bad input and bots', async (t) => {
+  const app = await start();
+  t.after(app.close);
+
+  let res = await app.post('/api/subscribe', { email: 'nope' });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).status, 'error');
+
+  res = await app.post('/api/subscribe', { email: 'bot@spam.com', website: 'http://x' }, '10.0.0.2');
+  assert.deepEqual(await res.json(), { status: 'pending' });
+  assert.equal(app.sent.length, 0);
+
+  res = await fetch(`${app.base}/api/subscribe`, { method: 'POST', body: 'x', headers: { 'Content-Type': 'text/plain' } });
+  assert.equal(res.status, 415);
+
+  for (let i = 0; i < 6; i++) await app.post('/api/subscribe', { email: `a${i}@b.com` }, '10.0.0.9');
+  res = await app.post('/api/subscribe', { email: 'a9@b.com' }, '10.0.0.9');
+  assert.equal(res.status, 429);
+});
+
+test('mail failure removes the row and says so', async (t) => {
+  const app = await start({ failMail: true });
+  t.after(app.close);
+  const res = await app.post('/api/subscribe', { email: 'pat@mail.com' });
+  assert.equal(res.status, 502);
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
+});
+
+test('works without JavaScript', async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const res = await app.form('/api/subscribe', { email: 'pat@mail.com', website: '' });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Check your inbox/);
+});
+
+test('serves the page with security headers', async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const res = await fetch(app.base + '/');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.match(await res.text(), /not affiliated with or endorsed by Publix/i);
+});
+
+test('builds a dot-stuffed message and rejects header injection', () => {
+  const m = buildMessage({ from: 'Alerts <a@b.com>', to: 'c@d.com', subject: 'Hi', text: 'one\n.two' });
+  assert.match(m, /\r\n\.\.two$/);
+  assert.throws(() => buildMessage({ from: 'a@b.com', to: 'c@d.com\r\nBcc: e@f.com', subject: 'x', text: '' }));
+});
