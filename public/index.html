@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self' https://aldi-stranding.duckdns.org; form-action 'self' https://aldi-stranding.duckdns.org; base-uri 'none'">
 <meta name="theme-color" content="#efe4cf" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17130f" media="(prefers-color-scheme: dark)">
 <title>Darren’s Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System</title>
 <meta name="description" content="Get an email when the chicken tender sub goes on sale.">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/styles.css">
-<script src="/app.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
 </head>
 <body class="goofy">
 <main class="wrap">
@@ -27,7 +28,7 @@
     <span>System</span>
   </h1>
 
-  <form id="signup" class="ticket" method="post" action="/api/subscribe" novalidate>
+  <form id="signup" class="ticket" method="post" action="https://aldi-stranding.duckdns.org/tendies/api/subscribe" novalidate>
     <label for="email" class="sr-only">Email address</label>
     <div class="row">
       <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required maxlength="254" placeholder="your email" aria-describedby="status">

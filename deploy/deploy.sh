@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Runs on your PC (Git Bash). Tests, uploads the app and runs server-setup.sh on the Oracle server.
-#   bash deploy/deploy.sh <subdomain>.duckdns.org
+# Runs on your PC (Git Bash). Tests, uploads the app and runs server-setup.sh on the Oracle server (the page itself is on GitHub Pages).
+#   bash deploy/deploy.sh
 # Env overrides: SSH_HOST (default ubuntu@10.66.66.1, over WireGuard), SSH_KEY (default ~/.ssh/oracle.key)
 set -euo pipefail
 
-DOMAIN="${1:?usage: deploy.sh <subdomain>.duckdns.org}"
 SSH_HOST="${SSH_HOST:-ubuntu@10.66.66.1}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/oracle.key}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,5 +26,5 @@ echo "== Installing"
   sudo tar -xzf /tmp/tendies-alert.tgz -C /opt/tendies-alert --no-same-owner
   sudo chown -R root:root /opt/tendies-alert && sudo chmod -R go-w,a+rX /opt/tendies-alert
   rm -f /tmp/tendies-alert.tgz
-  sudo bash /opt/tendies-alert/deploy/server-setup.sh '$DOMAIN'"
+  sudo bash /opt/tendies-alert/deploy/server-setup.sh"
 rm -f "$PKG"

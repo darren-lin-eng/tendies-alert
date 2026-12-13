@@ -1,6 +1,6 @@
 # /etc/systemd/system/tendies-alert.service
 [Unit]
-Description=Sub Sale Alert signup service (public via nginx at 127.0.0.1:8140)
+Description=Sub Sale Alert signup service (127.0.0.1:8140, public at aldi-stranding.duckdns.org/tendies/ via nginx)
 After=network-online.target
 Wants=network-online.target
 
@@ -9,7 +9,7 @@ Environment=HOST=127.0.0.1
 Environment=PORT=8140
 Environment=DB_PATH=/var/lib/tendies-alert/tendies-alert.db
 Environment=NODE_ENV=production
-# PUBLIC_URL, NOTIFY_TOKEN, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM (root-only file, 0600).
+# PUBLIC_URL, SITE_URL, ALLOW_ORIGIN, NOTIFY_TOKEN, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM (root-only file, 0600).
 EnvironmentFile=/etc/tendies-alert/tendies-alert.env
 ExecStart=/opt/node/bin/node --disable-warning=ExperimentalWarning /opt/tendies-alert/src/server.js
 Restart=on-failure

@@ -24,6 +24,12 @@ const STATIC = {
   '/robots.txt': ['robots.txt', 'text/plain; charset=utf-8'],
 };
 
+/** Where the GitHub Pages copy of the page sends signups. Served from here, the page uses its own origin. */
+export const PAGE_API = 'https://aldi-stranding.duckdns.org/tendies';
+const NAME = 'Darren’s Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System';
+/** The signup page (GitHub Pages in production), for the "back" links. */
+const SITE_URL = process.env.SITE_URL || './';
+
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
@@ -53,13 +59,13 @@ function page(title, body) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>${esc(title)} · Sub Sale Alert</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/styles.css">
+<title>${esc(title)} · Tendies Alert</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <main class="wrap">
-<p class="mark"><a href="/">Sub Sale Alert</a></p>
+<p class="mark"><a href="${esc(SITE_URL)}">${NAME}</a></p>
 ${body}
 </main>
 </body>
@@ -74,9 +80,11 @@ const actionPage = (title, text, action, token, button) =>
 <button type="submit">${esc(button)}</button>
 </form>`);
 
-const notePage = (title, text) => page(title, `<h1>${esc(title)}</h1>\n<p class="lede">${esc(text)}</p>\n<p><a href="/">Back to the signup page</a></p>`);
+const notePage = (title, text) => page(title, `<h1>${esc(title)}</h1>\n<p class="lede">${esc(text)}</p>\n<p><a href="${esc(SITE_URL)}">Back to the signup page</a></p>`);
 
-export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL, notifyToken = process.env.NOTIFY_TOKEN || '' } = {}) {
+export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL, notifyToken = process.env.NOTIFY_TOKEN || '', allowOrigin = process.env.ALLOW_ORIGIN || '' } = {}) {
+  /** Origins allowed to post signups from the browser (the GitHub Pages site). */
+  const ALLOW_ORIGINS = allowOrigin.split(',').map((o) => o.trim()).filter(Boolean);
   const base = (publicUrl || `http://localhost:${process.env.PORT || 8140}`).replace(/\/$/, '');
   const alerts = createAlerts({ db, mailer, base });
   /** Aldi Stranding's key for /api/notify. No key set: the endpoint doesn't exist. */
@@ -89,6 +97,8 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
   const files = Object.fromEntries(
     Object.entries(STATIC).map(([p, [file, type]]) => [p, { body: readFileSync(join(PUBLIC_DIR, file)), type }])
   );
+  // Served from this server, the page posts to this server.
+  files['/'].body = Buffer.from(files['/'].body.toString().replaceAll(PAGE_API, ''));
   const hits = new Map();
 
   const q = {
@@ -177,13 +187,19 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
       res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
       res.end(body);
     };
-    const json = (status, obj) => send(status, JSON.stringify(obj), 'application/json; charset=utf-8');
+    const origin = req.headers.origin;
+    const cors = origin && ALLOW_ORIGINS.includes(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
+    const json = (status, obj) => send(status, JSON.stringify(obj), 'application/json; charset=utf-8', cors);
 
     try {
       const url = new URL(req.url, 'http://x');
       const path = url.pathname;
       const ip = req.headers['x-real-ip'] || req.socket.remoteAddress || '';
 
+      if (req.method === 'OPTIONS' && path === '/api/subscribe') {
+        res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' });
+        return res.end();
+      }
       if (req.method === 'GET' || req.method === 'HEAD') {
         const f = files[path];
         if (f) return send(200, req.method === 'HEAD' ? '' : f.body, f.type, { 'Cache-Control': 'public, max-age=300' });
@@ -193,12 +209,12 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
           const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
           if (!row) return send(404, notePage('Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'));
           // A button, not an automatic confirm: mail scanners open links without a person clicking them.
-          return send(200, actionPage('One more click', `Confirm alerts for ${row.email}.`, '/confirm', t, 'Confirm my alert'));
+          return send(200, actionPage('One more click', `Confirm alerts for ${row.email}.`, 'confirm', t, 'Confirm my alert'));
         }
         if (path === '/unsubscribe') {
           const row = TOKEN_RE.test(t) && q.byUnsub.get(t);
           if (!row) return send(404, notePage('Already unsubscribed', 'This address isn’t on the list. Nothing more will be sent to it.'));
-          return send(200, actionPage('Unsubscribe', `Stop alerts to ${row.email} and delete the address.`, '/unsubscribe', t, 'Unsubscribe and delete'));
+          return send(200, actionPage('Unsubscribe', `Stop alerts to ${row.email} and delete the address.`, 'unsubscribe', t, 'Unsubscribe and delete'));
         }
         return send(404, notePage('Not found', 'There’s nothing at this address.'));
       }

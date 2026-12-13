@@ -181,3 +181,16 @@ test('Aldi Stranding sale reports email confirmed subscribers once', async (t) =
   assert.equal(app.sent.length, 2);
   assert.equal(app.sent[1].to, 'maybe@mail.com');
 });
+
+test('allows signups from the GitHub Pages origin only, and the page posts locally when served here', async (t) => {
+  process.env.ALLOW_ORIGIN = 'https://darren-lin-eng.github.io';
+  const app = await start();
+  t.after(() => { app.close(); delete process.env.ALLOW_ORIGIN; });
+  let res = await fetch(app.base + '/api/subscribe', { method: 'OPTIONS', headers: { Origin: 'https://darren-lin-eng.github.io' } });
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get('access-control-allow-origin'), 'https://darren-lin-eng.github.io');
+  res = await app.post('/api/subscribe', { email: 'pat@mail.com' }, '10.0.2.1', { Origin: 'https://evil.test' });
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
+  const html = await (await fetch(app.base + '/')).text();
+  assert.match(html, /action="\/api\/subscribe"/);
+});

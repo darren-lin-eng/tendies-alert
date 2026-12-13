@@ -26,11 +26,16 @@ npm run dev        # http://127.0.0.1:8140, confirmation links print to the cons
 
 Node 22.13 or newer. The database goes to `data/tendies-alert.db` (ignored by git); set `DB_PATH` to move it.
 
+## Where it runs
+
+- **The page**: GitHub Pages, from the `gh-pages` branch (a copy of `public/`): https://darren-lin-eng.github.io/tendies-alert/
+- **The service**: the Oracle server on 127.0.0.1:8140, public at https://aldi-stranding.duckdns.org/tendies/ through Aldi Stranding's nginx site (no domain or certificate of its own). The page posts signups there (CORS allows only the GitHub Pages origin); confirm and unsubscribe links point there.
+
 ## Deploy
 
-1. Create a DuckDNS subdomain pointing at the server.
-2. With WireGuard on: `bash deploy/deploy.sh <name>.duckdns.org`
-3. The first run writes `/etc/tendies-alert/tendies-alert.env` (root-only) and stops. Fill in `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` for an SMTP account that allows port 465, then run the deploy again. In production the server refuses to start without SMTP.
+1. With WireGuard on: `bash deploy/deploy.sh` (deploy Aldi Stranding first: its nginx site includes `/etc/nginx/snippets/tendies-alert-locations*.conf`).
+2. The first run writes `/etc/tendies-alert/tendies-alert.env` (root-only) and stops. Fill in `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` for an SMTP account that allows port 465, then run the deploy again. In production the server refuses to start without SMTP.
+3. Page changes: copy `public/` to the `gh-pages` branch and push.
 
 Secrets live only on the server. Never commit `.env` files or the database.
 
@@ -46,4 +51,4 @@ Authorization: Bearer <NOTIFY_TOKEN>
 
 This app answers 202 and emails every confirmed subscriber who hasn't had that sale yet, each with an unsubscribe link and one-click `List-Unsubscribe` headers. Repeat reports send nothing new. Someone who confirms during a sale gets it right away. Failed sends are retried hourly.
 
-`/api/notify` is a 404 without the key, and nginx blocks it from the internet, so only Aldi Stranding on the same server can reach it. `server-setup.sh` generates `NOTIFY_TOKEN` once and copies it into Aldi Stranding's settings as `TENDIES_URL` and `TENDIES_TOKEN`. Deploy Aldi Stranding with `tendies.js` first, then this app.
+`/api/notify` is a 404 without the key, and nginx blocks it from the internet, so only Aldi Stranding on the same server can reach it. `server-setup.sh` generates `NOTIFY_TOKEN` once and copies it into Aldi Stranding's settings as `TENDIES_URL` and `TENDIES_TOKEN`.
