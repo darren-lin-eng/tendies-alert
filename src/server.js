@@ -3,15 +3,13 @@ import { readFileSync } from 'node:fs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, PENDING_DAYS, purgeStale } from './db.js';
+import { openDb, purgeStale } from './db.js';
 import { createMailer } from './mail.js';
 import { createAlerts, parseSale } from './alerts.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(here, '../public');
 
-/** Don't resend a confirmation email to the same pending address more often than this. */
-const RESEND_MS = 10 * 60_000;
 /** Signup attempts allowed per client address per window. nginx rate-limits too. */
 const IP_LIMIT = 6;
 const IP_WINDOW_MS = 15 * 60_000;
@@ -124,8 +122,8 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
     byEmail: db.prepare('SELECT * FROM subscribers WHERE email = ?'),
     byConfirm: db.prepare('SELECT * FROM subscribers WHERE confirm_token = ?'),
     byUnsub: db.prepare('SELECT * FROM subscribers WHERE unsub_token = ?'),
-    insert: db.prepare('INSERT INTO subscribers (email, confirm_token, unsub_token) VALUES (?, ?, ?)'),
-    sent: db.prepare("UPDATE subscribers SET confirm_sent_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"),
+    insertConfirmed: db.prepare("INSERT INTO subscribers (email, unsub_token, confirmed_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))"),
+    runningSale: db.prepare("SELECT 1 FROM sales WHERE until > strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1"),
     confirm: db.prepare("UPDATE subscribers SET confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), confirm_token = NULL WHERE id = ?"),
     remove: db.prepare('DELETE FROM subscribers WHERE id = ?'),
   };
@@ -139,52 +137,21 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
     return recent.length > IP_LIMIT;
   }
 
-  async function sendConfirmation(row) {
-    await mailer.send({
-      to: row.email,
-      // Written like a note from a person: Gmail's filter flagged the earlier, form-letter wording
-      // ("Someone, hopefully you…", "Confirm here:", a store name next to a link) as spam-like.
-      subject: 'Finish signing up for chicken tender sub alerts',
-      text: [
-        'Hi!',
-        '',
-        'Thanks for signing up for my chicken tender sub sale alerts. Click this link to turn them on:',
-        '',
-        `${site}confirm.html?t=${row.confirm_token}`,
-        '',
-        `If you didn't sign up, just ignore this. You won't get anything else, and your address is deleted in ${PENDING_DAYS} days.`,
-        '',
-        'Darren',
-      ].join('\n'),
-    });
-    q.sent.run(row.id);
-  }
-
   async function subscribe(body, ip) {
     if (limited(ip)) return [429, { status: 'error', message: 'Too many tries from this connection. Wait 15 minutes and try again.' }];
     // Hidden field people never see; bots fill it in. Pretend it worked.
-    if (body.website) return [200, { status: 'pending' }];
+    if (body.website) return [200, { status: 'subscribed', saleNow: false }];
     const email = normalizeEmail(body.email);
     if (!email) return [400, { status: 'error', message: 'That doesn’t look like an email address. Check for typos.' }];
 
-    let row = q.byEmail.get(email);
+    // No confirmation step: an address is on the list as soon as it's entered (the owner's choice).
+    // Every alert carries a one-click unsubscribe; the per-IP limit and honeypot above still apply.
+    const row = q.byEmail.get(email);
     if (row?.confirmed_at) return [200, { status: 'already' }];
-    if (row) {
-      const last = row.confirm_sent_at ? Date.parse(row.confirm_sent_at) : 0;
-      if (Date.now() - last > RESEND_MS) await sendConfirmation(row);
-      return [200, { status: 'pending' }];
-    }
-
-    q.insert.run(email, newToken(), newToken());
-    row = q.byEmail.get(email);
-    try {
-      await sendConfirmation(row);
-    } catch (err) {
-      console.error('confirmation email failed:', err.message);
-      q.remove.run(row.id);
-      return [502, { status: 'error', message: 'The confirmation email couldn’t be sent. Try again in a few minutes.' }];
-    }
-    return [200, { status: 'pending' }];
+    if (row) q.confirm.run(row.id); // left over from when signups needed confirming
+    else q.insertConfirmed.run(email, newToken());
+    alerts.deliver(); // a sale that's running now goes out to them right away
+    return [200, { status: 'subscribed', saleNow: !!q.runningSale.get() }];
   }
 
   function readBody(req, limit = 8 * 1024) {
@@ -256,8 +223,10 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
           // Plain form post: the page works without JavaScript, answering with a page instead of JSON.
           if (ctype.startsWith('application/x-www-form-urlencoded')) {
             const [status, out] = await subscribe(Object.fromEntries(new URLSearchParams(raw)), ip);
-            const [title, text] = out.status === 'pending'
-              ? ['Check your inbox', 'Click the link in the email we just sent to turn on the alert. It can take a few minutes, and may land in spam.']
+            const [title, text] = out.status === 'subscribed'
+              ? ['You’re on the list!', out.saleNow
+                ? 'The sub is on sale right now, so the alert for this week is on its way to your inbox.'
+                : 'You’ll get one email the week the chicken tender sub is on sale. Every alert has an unsubscribe link.']
               : out.status === 'already'
                 ? ['Already signed up', 'That address is already on the list. You’ll get an email the week the sub is on sale.']
                 : ['That didn’t work', out.message];

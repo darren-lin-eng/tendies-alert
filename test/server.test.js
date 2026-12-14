@@ -5,12 +5,12 @@ import { openDb } from '../src/db.js';
 import { buildMessage } from '../src/mail.js';
 import { createApp, normalizeEmail } from '../src/server.js';
 
-async function start({ failMail = false, notifyToken = '' } = {}) {
+async function start({ notifyToken = '' } = {}) {
   const db = openDb(':memory:');
   const sent = [];
   const mailer = {
     mode: 'test',
-    async send(msg) { if (failMail) throw new Error('smtp down'); sent.push(msg); },
+    async send(msg) { sent.push(msg); },
   };
   const server = createServer(createApp({ db, mailer, publicUrl: 'https://alerts.test', notifyToken }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -29,7 +29,6 @@ async function start({ failMail = false, notifyToken = '' } = {}) {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
-const tokenFrom = (text, path) => text.match(new RegExp(`${path}(?:\\.html)?\\?t=([A-Za-z0-9_-]+)`))[1];
 
 test('normalizes and validates addresses', () => {
   assert.equal(normalizeEmail('  Pat@Mail.COM '), 'pat@mail.com');
@@ -39,35 +38,16 @@ test('normalizes and validates addresses', () => {
   assert.equal(normalizeEmail(42), null);
 });
 
-test('signup, confirm, already, unsubscribe', async (t) => {
+test('signup is instant: no confirmation email, then already, then unsubscribe', async (t) => {
   const app = await start();
   t.after(app.close);
 
   let res = await app.post('/api/subscribe', { email: 'Pat@Mail.com' });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { status: 'pending' });
-  assert.equal(app.sent.length, 1);
-  assert.equal(app.sent[0].to, 'pat@mail.com');
-  const confirm = tokenFrom(app.sent[0].text, '/confirm');
-
-  // Asking again right away doesn't send a second email.
-  res = await app.post('/api/subscribe', { email: 'pat@mail.com' });
-  assert.deepEqual(await res.json(), { status: 'pending' });
-  assert.equal(app.sent.length, 1);
-
-  // Opening the link shows a button; it doesn't confirm by itself.
-  res = await fetch(`${app.base}/confirm?t=${confirm}`);
-  assert.equal(res.status, 200);
-  assert.match(await res.text(), /Confirm my alert/);
-  assert.equal(app.db.prepare('SELECT confirmed_at FROM subscribers').get().confirmed_at, null);
-
-  res = await app.form('/confirm', { t: confirm });
-  assert.match(await res.text(), /on the list/);
-  assert.ok(app.db.prepare('SELECT confirmed_at FROM subscribers').get().confirmed_at);
-
-  // The link only works once.
-  res = await fetch(`${app.base}/confirm?t=${confirm}`);
-  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { status: 'subscribed', saleNow: false });
+  await settle();
+  assert.equal(app.sent.length, 0); // nothing to confirm, and no sale running
+  assert.ok(app.db.prepare("SELECT confirmed_at FROM subscribers WHERE email = 'pat@mail.com'").get().confirmed_at);
 
   res = await app.post('/api/subscribe', { email: 'pat@mail.com' });
   assert.deepEqual(await res.json(), { status: 'already' });
@@ -87,6 +67,15 @@ test('signup, confirm, already, unsubscribe', async (t) => {
   assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
 });
 
+test('an address left unconfirmed from before goes straight onto the list', async (t) => {
+  const app = await start();
+  t.after(app.close);
+  app.db.prepare("INSERT INTO subscribers (email, confirm_token, unsub_token) VALUES ('old@mail.com', ?, ?)").run('c'.repeat(43), 'u'.repeat(43));
+  const res = await app.post('/api/subscribe', { email: 'old@mail.com' });
+  assert.equal((await res.json()).status, 'subscribed');
+  assert.ok(app.db.prepare("SELECT confirmed_at FROM subscribers WHERE email = 'old@mail.com'").get().confirmed_at);
+});
+
 test('rejects bad input and bots', async (t) => {
   const app = await start();
   t.after(app.close);
@@ -95,9 +84,10 @@ test('rejects bad input and bots', async (t) => {
   assert.equal(res.status, 400);
   assert.equal((await res.json()).status, 'error');
 
+  // The hidden bot field: looks like it worked, but nothing is stored.
   res = await app.post('/api/subscribe', { email: 'bot@spam.com', website: 'http://x' }, '10.0.0.2');
-  assert.deepEqual(await res.json(), { status: 'pending' });
-  assert.equal(app.sent.length, 0);
+  assert.equal((await res.json()).status, 'subscribed');
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
 
   res = await fetch(`${app.base}/api/subscribe`, { method: 'POST', body: 'x', headers: { 'Content-Type': 'text/plain' } });
   assert.equal(res.status, 415);
@@ -107,20 +97,12 @@ test('rejects bad input and bots', async (t) => {
   assert.equal(res.status, 429);
 });
 
-test('mail failure removes the row and says so', async (t) => {
-  const app = await start({ failMail: true });
-  t.after(app.close);
-  const res = await app.post('/api/subscribe', { email: 'pat@mail.com' });
-  assert.equal(res.status, 502);
-  assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
-});
-
 test('works without JavaScript', async (t) => {
   const app = await start();
   t.after(app.close);
   const res = await app.form('/api/subscribe', { email: 'pat@mail.com', website: '' });
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Check your inbox/);
+  assert.match(await res.text(), /on the list/);
 });
 
 test('serves the page with security headers', async (t) => {
@@ -138,7 +120,7 @@ test('builds a dot-stuffed message and rejects header injection', () => {
   assert.throws(() => buildMessage({ from: 'a@b.com', to: 'c@d.com\r\nBcc: e@f.com', subject: 'x', text: '' }));
 });
 
-test('Aldi Stranding sale reports email confirmed subscribers once', async (t) => {
+test('Aldi Stranding sale reports email subscribers once, and late signups get the running sale', async (t) => {
   const key = 'k'.repeat(32);
   const app = await start({ notifyToken: key });
   t.after(app.close);
@@ -154,11 +136,7 @@ test('Aldi Stranding sale reports email confirmed subscribers once', async (t) =
   res = await app.post('/api/notify', { ...sale, until: '2001-01-01T00:00:00Z' }, '10.0.0.1', auth);
   assert.equal(res.status, 400);
 
-  // One confirmed and one unconfirmed subscriber.
   await app.post('/api/subscribe', { email: 'yes@mail.com' }, '10.0.1.1');
-  await app.form('/confirm', { t: tokenFrom(app.sent[0].text, '/confirm') });
-  await app.post('/api/subscribe', { email: 'maybe@mail.com' }, '10.0.1.2');
-  app.sent.length = 0;
 
   res = await app.post('/api/notify', sale, '10.0.0.1', auth);
   assert.equal(res.status, 202);
@@ -174,12 +152,12 @@ test('Aldi Stranding sale reports email confirmed subscribers once', async (t) =
   await settle();
   assert.equal(app.sent.length, 1);
 
-  // Someone who confirms mid-sale gets the running sale.
-  const confirm = app.db.prepare("SELECT confirm_token FROM subscribers WHERE email = 'maybe@mail.com'").get().confirm_token;
-  await app.form('/confirm', { t: confirm });
+  // Someone who signs up mid-sale gets the running sale right away, and is told so.
+  res = await app.post('/api/subscribe', { email: 'late@mail.com' }, '10.0.1.2');
+  assert.deepEqual(await res.json(), { status: 'subscribed', saleNow: true });
   await settle();
   assert.equal(app.sent.length, 2);
-  assert.equal(app.sent[1].to, 'maybe@mail.com');
+  assert.equal(app.sent[1].to, 'late@mail.com');
 });
 
 test('allows signups from the GitHub Pages origin only, and the page posts locally when served here', async (t) => {
@@ -195,13 +173,11 @@ test('allows signups from the GitHub Pages origin only, and the page posts local
   assert.match(html, /action="\/api\/subscribe"/);
 });
 
-test('emails link to the site pages, which confirm and unsubscribe through JSON', async (t) => {
+test('links in older confirmation emails still work, and unsubscribe works through JSON', async (t) => {
   const app = await start();
   t.after(app.close);
-  await app.post('/api/subscribe', { email: 'pat@mail.com' }, '10.0.3.1');
-  assert.match(app.sent[0].text, /https:\/\/alerts\.test\/confirm\.html\?t=/);
-  assert.doesNotMatch(app.sent[0].text, /affiliated/);
-  const confirm = tokenFrom(app.sent[0].text, '/confirm');
+  const confirm = 'c'.repeat(43);
+  app.db.prepare("INSERT INTO subscribers (email, confirm_token, unsub_token) VALUES ('pat@mail.com', ?, ?)").run(confirm, 'u'.repeat(43));
 
   let res = await app.post('/api/confirm', { t: confirm });
   assert.equal((await res.json()).status, 'confirmed');
@@ -209,14 +185,13 @@ test('emails link to the site pages, which confirm and unsubscribe through JSON'
   assert.equal(res.status, 404);
   assert.equal((await res.json()).status, 'expired');
 
-  const unsub = app.db.prepare('SELECT unsub_token FROM subscribers').get().unsub_token;
-  res = await app.post('/api/unsubscribe', { t: unsub });
+  res = await app.post('/api/unsubscribe', { t: 'u'.repeat(43) });
   assert.equal((await res.json()).status, 'unsubscribed');
   assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
 
   // The static pages are served locally too, posting to this server.
-  const html = await (await fetch(app.base + '/confirm.html')).text();
-  assert.match(html, /action="\/api\/confirm"/);
+  const html = await (await fetch(app.base + '/unsubscribe.html')).text();
+  assert.match(html, /action="\/api\/unsubscribe"/);
   // Fallback pages share the signup page's look.
   assert.match(await (await fetch(app.base + '/confirm?t=' + 'x'.repeat(43))).text(), /class="goofy"/);
 });
