@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self' https://aldi-stranding.duckdns.org; form-action 'self' https://aldi-stranding.duckdns.org; base-uri 'none'">
-<meta name="theme-color" content="#efe4cf" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#17130f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#c6f03a">
 <title>Darren’s Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System</title>
 <meta name="description" content="Get an email when the chicken tender sub goes on sale.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -27,6 +26,22 @@
     <span>Notification</span>
     <span>System</span>
   </h1>
+
+  <svg class="sub" viewBox="0 0 320 130" aria-hidden="true" focusable="false">
+    <g stroke="#000" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M14 62 C 20 28, 90 18, 160 22 S 300 26, 306 58 C 296 66, 30 72, 14 62 Z" fill="#e8a64a"/>
+      <path d="M18 66 l14 -8 l12 9 l13 -10 l12 10 l14 -9 l13 9 l14 -10 l12 10 l15 -9 l12 9 l14 -10 l13 10 l14 -9 l13 9 l14 -10 l13 9 l14 -9 l12 10 l15 -10 l13 9 l12 -8 l14 8" fill="none" stroke="#2fa312" stroke-width="8"/>
+      <path d="M26 70 c 10 -12, 40 -10, 52 -2 c 8 -10, 44 -12, 56 0 c 12 -10, 42 -9, 54 1 c 12 -11, 46 -10, 58 0 c 10 -8, 36 -6, 44 4 c -6 10, -250 14, -264 -3 Z" fill="#c4761c"/>
+      <path d="M12 78 C 24 74, 300 70, 308 76 C 312 104, 270 116, 160 116 S 8 108, 12 78 Z" fill="#f0bd6a"/>
+    </g>
+    <g fill="#fff6d6" stroke="#000" stroke-width="2">
+      <ellipse cx="70" cy="36" rx="5" ry="3" transform="rotate(-20 70 36)"/>
+      <ellipse cx="118" cy="30" rx="5" ry="3" transform="rotate(15 118 30)"/>
+      <ellipse cx="170" cy="32" rx="5" ry="3" transform="rotate(-10 170 32)"/>
+      <ellipse cx="222" cy="34" rx="5" ry="3" transform="rotate(25 222 34)"/>
+      <ellipse cx="262" cy="42" rx="5" ry="3" transform="rotate(-30 262 42)"/>
+    </g>
+  </svg>
 
   <form id="signup" class="ticket" method="post" action="https://aldi-stranding.duckdns.org/tendies/api/subscribe" novalidate>
     <label for="email" class="sr-only">Email address</label>
