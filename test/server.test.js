@@ -29,7 +29,7 @@ async function start({ failMail = false, notifyToken = '' } = {}) {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
-const tokenFrom = (text, path) => text.match(new RegExp(`${path}\\?t=([A-Za-z0-9_-]+)`))[1];
+const tokenFrom = (text, path) => text.match(new RegExp(`${path}(?:\\.html)?\\?t=([A-Za-z0-9_-]+)`))[1];
 
 test('normalizes and validates addresses', () => {
   assert.equal(normalizeEmail('  Pat@Mail.COM '), 'pat@mail.com');
@@ -166,7 +166,7 @@ test('Aldi Stranding sale reports email confirmed subscribers once', async (t) =
   assert.equal(app.sent.length, 1);
   assert.equal(app.sent[0].to, 'yes@mail.com');
   assert.match(app.sent[0].subject, /\$8\.99/);
-  assert.match(app.sent[0].text, /unsubscribe\?t=/);
+  assert.match(app.sent[0].text, /https:\/\/alerts\.test\/unsubscribe\.html\?t=/);
   assert.match(app.sent[0].headers['List-Unsubscribe'], /^<https:\/\/alerts\.test\/unsubscribe\?t=/);
 
   // Reported again: nobody gets it twice.
@@ -193,4 +193,30 @@ test('allows signups from the GitHub Pages origin only, and the page posts local
   assert.equal(res.headers.get('access-control-allow-origin'), null);
   const html = await (await fetch(app.base + '/')).text();
   assert.match(html, /action="\/api\/subscribe"/);
+});
+
+test('emails link to the site pages, which confirm and unsubscribe through JSON', async (t) => {
+  const app = await start();
+  t.after(app.close);
+  await app.post('/api/subscribe', { email: 'pat@mail.com' }, '10.0.3.1');
+  assert.match(app.sent[0].text, /https:\/\/alerts\.test\/confirm\.html\?t=/);
+  assert.doesNotMatch(app.sent[0].text, /affiliated/);
+  const confirm = tokenFrom(app.sent[0].text, '/confirm');
+
+  let res = await app.post('/api/confirm', { t: confirm });
+  assert.equal((await res.json()).status, 'confirmed');
+  res = await app.post('/api/confirm', { t: confirm });
+  assert.equal(res.status, 404);
+  assert.equal((await res.json()).status, 'expired');
+
+  const unsub = app.db.prepare('SELECT unsub_token FROM subscribers').get().unsub_token;
+  res = await app.post('/api/unsubscribe', { t: unsub });
+  assert.equal((await res.json()).status, 'unsubscribed');
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM subscribers').get().n, 0);
+
+  // The static pages are served locally too, posting to this server.
+  const html = await (await fetch(app.base + '/confirm.html')).text();
+  assert.match(html, /action="\/api\/confirm"/);
+  // Fallback pages share the signup page's look.
+  assert.match(await (await fetch(app.base + '/confirm?t=' + 'x'.repeat(43))).text(), /class="goofy"/);
 });

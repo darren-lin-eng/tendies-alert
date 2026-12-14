@@ -1,5 +1,4 @@
 import { connect } from 'node:tls';
-import { randomBytes } from 'node:crypto';
 
 /**
  * Sends plain-text mail through an SMTP server over implicit TLS (port 465), with no dependencies.
@@ -35,13 +34,12 @@ const noBreaks = (s) => {
 const bare = (addr) => (addr.match(/<([^>]+)>/)?.[1] ?? addr).trim();
 
 export function buildMessage({ from, to, subject, text, headers = {} }) {
-  const domain = bare(from).split('@')[1] || 'localhost';
   const lines = [
     `From: ${noBreaks(from)}`,
     `To: ${noBreaks(to)}`,
     `Subject: ${noBreaks(subject)}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-    `Message-ID: <${randomBytes(12).toString('hex')}@${domain}>`,
+    // No Message-ID: Gmail and other providers add their own, which looks right to spam filters.
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: 8bit',

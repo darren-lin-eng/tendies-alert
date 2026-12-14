@@ -321,3 +321,30 @@ body.goofy {
   .title span, .sub { animation: none; }
   .goofy button:hover { transform: none; }
 }
+
+/* Confirm and unsubscribe pages: the same scraps, smaller, with the message on the white panel. */
+.title.small { font-size: clamp(1.05rem, 4.2vw, 2.1rem); margin-bottom: var(--s4); }
+.goofy .ticket h2 {
+  margin: 0 0 var(--s1);
+  font: 400 clamp(1.8rem, 6vw, 2.8rem)/1.05 Impact, "Arial Black", sans-serif;
+  text-transform: uppercase;
+  color: #d4001a;
+  text-shadow: 3px 3px 0 #ffcf1f;
+  outline: none;
+}
+.goofy .ticket p { margin: 0 0 var(--s2); font-size: 1.15rem; max-width: 46ch; }
+.goofy .ticket form { margin: 0 0 var(--s2); }
+.goofy .ticket > button, .goofy .ticket form button { margin-bottom: var(--s2); }
+.goofy .back { margin-top: var(--s4); }
+.goofy .back a {
+  display: inline-block;
+  padding: .3em .6em;
+  font: 700 1.05rem/1.2 "Comic Sans MS", cursive;
+  color: #000;
+  background: #fff;
+  border: 3px solid #000;
+  box-shadow: 4px 4px 0 #000;
+  transform: rotate(-2deg);
+  text-decoration: none;
+}
+.goofy .back a:hover { background: #ffcf1f; }

@@ -24,7 +24,8 @@ export function parseSale(body) {
   return { sale: { saleId, name, price, deal, from, until } };
 }
 
-export function alertMessage(sale, unsubUrl) {
+/** unsubUrl: the page people click (in the body); oneClickUrl: where mail apps POST (RFC 8058). */
+export function alertMessage(sale, unsubUrl, oneClickUrl = unsubUrl) {
   const price = sale.price != null ? `$${sale.price.toFixed(2)}` : sale.deal || 'on sale';
   const upcoming = sale.from && Date.parse(sale.from) > Date.now();
   const when = upcoming ? `${day(sale.from)} through ${lastDay(sale.until)}` : `through ${lastDay(sale.until)}`;
@@ -39,7 +40,7 @@ export function alertMessage(sale, unsubUrl) {
       `Unsubscribe: ${unsubUrl}`,
     ].join('\n'),
     headers: {
-      'List-Unsubscribe': `<${unsubUrl}>`,
+      'List-Unsubscribe': `<${oneClickUrl}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
   };
@@ -49,7 +50,7 @@ export function alertMessage(sale, unsubUrl) {
  * Sends every running sale to every confirmed subscriber who hasn't had it yet, one email at a time.
  * Safe to call as often as you like: one run at a time, and a call during a run triggers one more pass.
  */
-export function createAlerts({ db, mailer, base }) {
+export function createAlerts({ db, mailer, base, site = `${base}/` }) {
   const pending = db.prepare(`
     SELECT s.sale_id, s.name, s.price, s.deal, s.from_at, s.until, u.id AS subscriber_id, u.email, u.unsub_token
       FROM sales s
@@ -73,7 +74,7 @@ export function createAlerts({ db, mailer, base }) {
       let progress = false;
       for (const r of rows) {
         try {
-          const msg = alertMessage({ name: r.name, price: r.price, deal: r.deal, from: r.from_at, until: r.until }, `${base}/unsubscribe?t=${r.unsub_token}`);
+          const msg = alertMessage({ name: r.name, price: r.price, deal: r.deal, from: r.from_at, until: r.until }, `${site}unsubscribe.html?t=${r.unsub_token}`, `${base}/unsubscribe?t=${r.unsub_token}`);
           await mailer.send({ to: r.email, ...msg });
           delivered.run(r.sale_id, r.subscriber_id);
           progress = true;

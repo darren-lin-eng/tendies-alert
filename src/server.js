@@ -22,14 +22,15 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/sub.webp': ['sub.webp', 'image/webp'],
+  '/confirm.html': ['confirm.html', 'text/html; charset=utf-8'],
+  '/unsubscribe.html': ['unsubscribe.html', 'text/html; charset=utf-8'],
+  '/link.js': ['link.js', 'text/javascript; charset=utf-8'],
   '/robots.txt': ['robots.txt', 'text/plain; charset=utf-8'],
 };
 
 /** Where the GitHub Pages copy of the page sends signups. Served from here, the page uses its own origin. */
 export const PAGE_API = 'https://aldi-stranding.duckdns.org/tendies';
 const NAME = 'Darren’s Magnificent Publix Chicken Tender Submarine Sandwich Discount Notification System';
-/** The signup page (GitHub Pages in production), for the "back" links. */
-const SITE_URL = process.env.SITE_URL || './';
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
@@ -51,43 +52,58 @@ export function normalizeEmail(v) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The confirm and unsubscribe pages: same look as the landing page, rendered on the server. */
-function page(title, body) {
+/** The big ransom-note title, one scrap per word (styled in styles.css). */
+const TITLE = NAME.split(' ').map((w) => `<span>${w}</span>`).join('');
+
+/**
+ * Fallback confirm/unsubscribe pages rendered here (for links in older emails, no-JS visitors and
+ * one-click unsubscribe). Same look as the signup page. The usual ones are static, on GitHub Pages.
+ */
+function page(site, title, body) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <title>${esc(title)} · Tendies Alert</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="goofy">
 <main class="wrap">
-<p class="mark"><a href="${esc(SITE_URL)}">${NAME}</a></p>
+<h1 class="title small">${TITLE}</h1>
+<div class="ticket">
 ${body}
+</div>
+<p class="back"><a href="${esc(site)}">Back to the sub</a></p>
 </main>
 </body>
 </html>`;
 }
 
-const actionPage = (title, text, action, token, button) =>
-  page(title, `<h1>${esc(title)}</h1>
-<p class="lede">${esc(text)}</p>
-<form method="post" action="${action}" class="stack">
-<input type="hidden" name="t" value="${esc(token)}">
-<button type="submit">${esc(button)}</button>
-</form>`);
 
-const notePage = (title, text) => page(title, `<h1>${esc(title)}</h1>\n<p class="lede">${esc(text)}</p>\n<p><a href="${esc(SITE_URL)}">Back to the signup page</a></p>`);
-
-export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL, notifyToken = process.env.NOTIFY_TOKEN || '', allowOrigin = process.env.ALLOW_ORIGIN || '' } = {}) {
+export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = process.env.PUBLIC_URL, notifyToken = process.env.NOTIFY_TOKEN || '', allowOrigin = process.env.ALLOW_ORIGIN || '', siteUrl = process.env.SITE_URL || '' } = {}) {
   /** Origins allowed to post signups from the browser (the GitHub Pages site). */
   const ALLOW_ORIGINS = allowOrigin.split(',').map((o) => o.trim()).filter(Boolean);
   const base = (publicUrl || `http://localhost:${process.env.PORT || 8140}`).replace(/\/$/, '');
-  const alerts = createAlerts({ db, mailer, base });
+  /** The signup site (GitHub Pages in production); email links point at its confirm/unsubscribe pages. */
+  const site = siteUrl || `${base}/`;
+  const alerts = createAlerts({ db, mailer, base, site });
+  const actionPage = (title, text, action, token, button) =>
+    page(site, title, `<h2>${esc(title)}</h2>
+<p>${esc(text)}</p>
+<form method="post" action="${action}">
+<input type="hidden" name="t" value="${esc(token)}">
+<button type="submit">${esc(button)}</button>
+</form>`);
+  const notePage = (title, text) => page(site, title, `<h2>${esc(title)}</h2>\n<p>${esc(text)}</p>`);
+  const MSG = {
+    confirmed: ['You’re on the list!', 'You’ll get one email the week the chicken tender sub is on sale. Every alert has an unsubscribe link.'],
+    expired: ['Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'],
+    unsubscribed: ['Unsubscribed', 'Your address has been deleted. No more alerts will be sent.'],
+  };
   /** Aldi Stranding's key for /api/notify. No key set: the endpoint doesn't exist. */
   const notifyAllowed = (req) => {
     if (notifyToken.length < 24) return false;
@@ -98,8 +114,10 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
   const files = Object.fromEntries(
     Object.entries(STATIC).map(([p, [file, type]]) => [p, { body: readFileSync(join(PUBLIC_DIR, file)), type }])
   );
-  // Served from this server, the page posts to this server.
-  files['/'].body = Buffer.from(files['/'].body.toString().replaceAll(PAGE_API, ''));
+  // Served from this server, the pages post to this server.
+  for (const [p, f] of Object.entries(files)) {
+    if (p === '/' || p.endsWith('.html')) f.body = Buffer.from(f.body.toString().replaceAll(PAGE_API, ''));
+  }
   const hits = new Map();
 
   const q = {
@@ -129,11 +147,9 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
         'Someone, hopefully you, asked for an email when the Publix chicken tender sub goes on sale.',
         '',
         'Confirm here:',
-        `${base}/confirm?t=${row.confirm_token}`,
+        `${site}confirm.html?t=${row.confirm_token}`,
         '',
         `If this wasn't you, ignore this email. Unconfirmed addresses are deleted after ${PENDING_DAYS} days.`,
-        '',
-        'Sub Sale Alert is an independent site and is not affiliated with Publix.',
       ].join('\n'),
     });
     q.sent.run(row.id);
@@ -197,7 +213,7 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
       const path = url.pathname;
       const ip = req.headers['x-real-ip'] || req.socket.remoteAddress || '';
 
-      if (req.method === 'OPTIONS' && path === '/api/subscribe') {
+      if (req.method === 'OPTIONS' && /^\/api\/(subscribe|confirm|unsubscribe)$/.test(path)) {
         res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' });
         return res.end();
       }
@@ -208,7 +224,7 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
         const t = url.searchParams.get('t') || '';
         if (path === '/confirm') {
           const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
-          if (!row) return send(404, notePage('Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'));
+          if (!row) return send(404, notePage(...MSG.expired));
           // A button, not an automatic confirm: mail scanners open links without a person clicking them.
           return send(200, actionPage('One more click', `Confirm alerts for ${row.email}.`, 'confirm', t, 'Confirm my alert'));
         }
@@ -248,20 +264,36 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
           const [status, out] = await subscribe(body, ip);
           return json(status, out);
         }
-        // Form posts from the confirm/unsubscribe pages, and one-click unsubscribe (RFC 8058) from mail apps.
+        // The GitHub Pages confirm/unsubscribe pages: JSON in, JSON out.
+        if (path === '/api/confirm' || path === '/api/unsubscribe') {
+          let body;
+          try { body = JSON.parse(raw) || {}; } catch { return json(400, { status: 'error', message: 'Send JSON.' }); }
+          const t = typeof body.t === 'string' ? body.t : '';
+          if (path === '/api/confirm') {
+            const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
+            if (!row) return json(404, { status: 'expired', title: MSG.expired[0], message: MSG.expired[1] });
+            q.confirm.run(row.id);
+            alerts.deliver();
+            return json(200, { status: 'confirmed', title: MSG.confirmed[0], message: MSG.confirmed[1] });
+          }
+          const row = TOKEN_RE.test(t) && q.byUnsub.get(t);
+          if (row) q.remove.run(row.id);
+          return json(200, { status: 'unsubscribed', title: MSG.unsubscribed[0], message: MSG.unsubscribed[1] });
+        }
+        // Form posts from the fallback pages, and one-click unsubscribe (RFC 8058) from mail apps.
         const form = new URLSearchParams(raw);
         const t = form.get('t') || url.searchParams.get('t') || '';
         if (path === '/confirm') {
           const row = TOKEN_RE.test(t) && q.byConfirm.get(t);
-          if (!row) return send(404, notePage('Link expired', 'This confirmation link has already been used or is too old. Sign up again to get a fresh one.'));
+          if (!row) return send(404, notePage(...MSG.expired));
           q.confirm.run(row.id);
           alerts.deliver(); // a sale that's already running goes out to them right away
-          return send(200, notePage('You’re on the list', 'You’ll get one email the week the chicken tender sub is on sale. Every alert has an unsubscribe link.'));
+          return send(200, notePage(...MSG.confirmed));
         }
         if (path === '/unsubscribe') {
           const row = TOKEN_RE.test(t) && q.byUnsub.get(t);
           if (row) q.remove.run(row.id);
-          return send(200, notePage('Unsubscribed', 'Your address has been deleted. No more alerts will be sent.'));
+          return send(200, notePage(...MSG.unsubscribed));
         }
       }
       return send(405, notePage('Not allowed', 'That request method isn’t supported here.'), 'text/html; charset=utf-8', { Allow: 'GET, HEAD, POST' });
