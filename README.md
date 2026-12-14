@@ -1,4 +1,4 @@
-# Darren's Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System (tendies-alert)
+# Darren's Magnificent Publix Chicken Tender Submarine Sandwich Discount Notification System (tendies-alert)
 
 A one-page signup for an email when the Publix chicken tender sub goes on sale. Aldi Stranding spots the sale in the weekly ad and tells this app, which emails everyone on the list. Independent; not affiliated with Publix.
 

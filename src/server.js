@@ -21,12 +21,13 @@ const STATIC = {
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/sub.webp': ['sub.webp', 'image/webp'],
   '/robots.txt': ['robots.txt', 'text/plain; charset=utf-8'],
 };
 
 /** Where the GitHub Pages copy of the page sends signups. Served from here, the page uses its own origin. */
 export const PAGE_API = 'https://aldi-stranding.duckdns.org/tendies';
-const NAME = 'Darren’s Magnificent Public Chicken Tender Submarine Sandwich Discount Notification System';
+const NAME = 'Darren’s Magnificent Publix Chicken Tender Submarine Sandwich Discount Notification System';
 /** The signup page (GitHub Pages in production), for the "back" links. */
 const SITE_URL = process.env.SITE_URL || './';
 

@@ -246,7 +246,7 @@ body.goofy {
 }
 .title span:nth-child(1)  { font-family: Impact, "Arial Black", sans-serif; background: #fff; color: #d4001a; transform: rotate(-4deg); letter-spacing: .02em; }
 .title span:nth-child(2)  { font-family: "Comic Sans MS", cursive; background: #ffe600; color: #5a00b5; transform: rotate(2deg) translateY(.1em); font-size: 1.15em; font-weight: 700; }
-.title span:nth-child(3)  { font-family: "Courier New", Courier, monospace; background: #00c2ff; color: #000; transform: rotate(-1deg); font-weight: 700; text-transform: lowercase; }
+.title span:nth-child(3)  { font-family: "Courier New", Courier, monospace; background: #00c2ff; color: #000; transform: rotate(-1deg); font-weight: 700; }
 .title span:nth-child(4)  { font-family: Georgia, "Times New Roman", serif; background: #ff7a00; color: #000; transform: rotate(5deg); font-style: italic; }
 .title span:nth-child(5)  { font-family: Papyrus, "Segoe Print", fantasy; background: #fff3c4; color: #0b6b00; transform: rotate(-6deg) translateY(-.06em); font-size: .9em; font-weight: 700; }
 .title span:nth-child(6)  { font-family: "Arial Black", Impact, sans-serif; background: #000; color: #c6f03a; transform: rotate(1.5deg); font-size: 1.1em; }
@@ -264,17 +264,21 @@ body.goofy {
   97% { translate: 2px -1px; }
 }
 
-/* A chicken tender sub, drawn badly on purpose. */
+/* The sub: a photo taped onto the page. */
 .sub {
   display: block;
-  width: min(22rem, 80%);
+  width: min(17rem, 72%);
   height: auto;
-  margin: 0 0 var(--s3) auto;
+  margin: 0 0 var(--s4) auto;
+  padding: .6rem .6rem 2.2rem;
+  background: #fff;
+  border: 3px solid #000;
+  box-shadow: 10px 10px 0 #000;
   transform: rotate(-8deg);
   animation: wobble 2.6s ease-in-out infinite;
 }
 @keyframes wobble {
-  50% { transform: rotate(-3deg) translateY(-4px); }
+  50% { transform: rotate(-5deg) translateY(-4px); }
 }
 
 /* The form: a chunky 1998 control panel. */
