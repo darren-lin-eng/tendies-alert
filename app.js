@@ -35,6 +35,10 @@ form.addEventListener('submit', async (event) => {
         ? `You’re on the list! The sub is on sale right now, so this week’s alert is on its way to ${email}.`
         : `You’re on the list! ${email} gets an email the week the chicken tender sub is on sale.`);
       form.reset();
+    } else if (data.status === 'pending') {
+      // A server still on the old confirm-by-email flow (e.g. mid-deploy).
+      show('pending', `Check your inbox. Click the link sent to ${email} to turn on the alert.`);
+      form.reset();
     } else if (data.status === 'already') {
       show('already', `${email} is already signed up. You’ll get an email the week the sub is on sale.`);
     } else {
