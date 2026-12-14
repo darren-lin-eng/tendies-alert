@@ -142,14 +142,19 @@ export function createApp({ db = openDb(), mailer = createMailer(), publicUrl = 
   async function sendConfirmation(row) {
     await mailer.send({
       to: row.email,
-      subject: 'Confirm your chicken tender sub sale alert',
+      // Written like a note from a person: Gmail's filter flagged the earlier, form-letter wording
+      // ("Someone, hopefully you…", "Confirm here:", a store name next to a link) as spam-like.
+      subject: 'Finish signing up for chicken tender sub alerts',
       text: [
-        'Someone, hopefully you, asked for an email when the Publix chicken tender sub goes on sale.',
+        'Hi!',
         '',
-        'Confirm here:',
+        'Thanks for signing up for my chicken tender sub sale alerts. Click this link to turn them on:',
+        '',
         `${site}confirm.html?t=${row.confirm_token}`,
         '',
-        `If this wasn't you, ignore this email. Unconfirmed addresses are deleted after ${PENDING_DAYS} days.`,
+        `If you didn't sign up, just ignore this. You won't get anything else, and your address is deleted in ${PENDING_DAYS} days.`,
+        '',
+        'Darren',
       ].join('\n'),
     });
     q.sent.run(row.id);
