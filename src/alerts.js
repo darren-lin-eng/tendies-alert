@@ -26,7 +26,10 @@ export function parseSale(body) {
 
 /** unsubUrl: the page people click (in the body); oneClickUrl: where mail apps POST (RFC 8058). */
 export function alertMessage(sale, unsubUrl, oneClickUrl = unsubUrl) {
+  // Everything below comes from the weekly ad as Aldi Stranding read it: name, price, savings, dates.
   const price = sale.price != null ? `$${sale.price.toFixed(2)}` : sale.deal || 'on sale';
+  // The ad's savings line ("SAVE UP TO $3.00"), when there's also a price to show it next to.
+  const deal = sale.price != null && sale.deal ? (/^save\b/i.test(sale.deal) ? sale.deal.toLowerCase() : sale.deal) : '';
   const upcoming = sale.from && Date.parse(sale.from) > Date.now();
   const when = upcoming ? `${day(sale.from)} through ${lastDay(sale.until)}` : `through ${lastDay(sale.until)}`;
   return {
@@ -34,7 +37,7 @@ export function alertMessage(sale, unsubUrl, oneClickUrl = unsubUrl) {
     text: [
       upcoming ? 'The Publix chicken tender sub goes on sale soon.' : 'The Publix chicken tender sub is on sale now.',
       '',
-      `${sale.name}: ${price}, ${when}.`,
+      `${sale.name}: ${price}${deal ? ` (${deal})` : ''}, ${when}.`,
       'Prices and dates can differ by region, so check your store\'s weekly ad.',
       '',
       `Unsubscribe: ${unsubUrl}`,

@@ -220,3 +220,18 @@ test('emails link to the site pages, which confirm and unsubscribe through JSON'
   // Fallback pages share the signup page's look.
   assert.match(await (await fetch(app.base + '/confirm?t=' + 'x'.repeat(43))).text(), /class="goofy"/);
 });
+
+test('alert emails are filled in from the ad: name, price, savings and dates', async () => {
+  const { alertMessage } = await import('../src/alerts.js');
+  const now = Date.now();
+  const until = new Date(now + 3 * 864e5).toISOString();
+  const running = alertMessage({ name: 'Publix Hot Honey Chicken Tender Sub', price: 8.99, deal: 'SAVE UP TO $3.00', from: new Date(now - 864e5).toISOString(), until }, 'https://x/u');
+  assert.match(running.subject, /^Chicken tender sub sale: \$8\.99 through \w{3}, \w{3} \d{1,2}$/);
+  assert.match(running.text, /is on sale now/);
+  assert.match(running.text, /Publix Hot Honey Chicken Tender Sub: \$8\.99 \(save up to \$3\.00\), through /);
+
+  const soon = alertMessage({ name: 'Publix Chicken Tender Sub', price: null, deal: 'BOGO', from: new Date(now + 864e5).toISOString(), until }, 'https://x/u');
+  assert.match(soon.subject, /^Chicken tender sub sale: BOGO \w{3}, \w{3} \d{1,2} through /);
+  assert.match(soon.text, /goes on sale soon/);
+  assert.doesNotMatch(soon.text, /\(BOGO\)/);
+});

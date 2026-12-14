@@ -41,7 +41,7 @@ Secrets live only on the server. Never commit `.env` files or the database.
 
 ## Sale alerts from Aldi Stranding
 
-After each weekly-ad reload, Aldi Stranding (`supply-run/server/src/tendies.js`) looks for the chicken tender sub in the Publix ad and posts one report per ad week:
+Aldi Stranding (`supply-run/server/src/tendies.js`) looks for the chicken tender sub in the Publix ad and posts one report per ad week: after each weekly-ad reload, 30 seconds after it starts, and every hour (a sale already reported is skipped, so this catches up if tendies-alert was down):
 
 ```
 POST http://127.0.0.1:8140/api/notify
@@ -49,6 +49,6 @@ Authorization: Bearer <NOTIFY_TOKEN>
 { "saleId": "publix-chicken-tender-sub:<ad end>", "name": "...", "price": 8.99, "deal": null, "from": "<ISO>", "until": "<ISO>" }
 ```
 
-This app answers 202 and emails every confirmed subscriber who hasn't had that sale yet, each with an unsubscribe link and one-click `List-Unsubscribe` headers. Repeat reports send nothing new. Someone who confirms during a sale gets it right away. Failed sends are retried hourly.
+This app answers 202 and emails every confirmed subscriber who hasn't had that sale yet. The email is written from the report: sub name, price, the ad's savings line and the sale dates ("Chicken tender sub sale: $8.99 through Wed, Dec 16"), each with an unsubscribe link and one-click `List-Unsubscribe` headers. Repeat reports send nothing new. Someone who confirms during a sale gets it right away. Failed sends are retried hourly.
 
 `/api/notify` is a 404 without the key, and nginx blocks it from the internet, so only Aldi Stranding on the same server can reach it. `server-setup.sh` generates `NOTIFY_TOKEN` once and copies it into Aldi Stranding's settings as `TENDIES_URL` and `TENDIES_TOKEN`.
