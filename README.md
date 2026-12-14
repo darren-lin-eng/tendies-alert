@@ -34,7 +34,7 @@ Node 22.13 or newer. The database goes to `data/tendies-alert.db` (ignored by gi
 ## Deploy
 
 1. With WireGuard on: `bash deploy/deploy.sh` (deploy Aldi Stranding first: its nginx site includes `/etc/nginx/snippets/tendies-alert-locations*.conf`).
-2. The first run writes `/etc/tendies-alert/tendies-alert.env` (root-only) and stops. Fill in `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` for an SMTP account that allows port 465, then run the deploy again. In production the server refuses to start without SMTP.
+2. The first run writes `/etc/tendies-alert/tendies-alert.env` (root-only) and stops until mail is set. Run `ssh -t ubuntu@10.66.66.1 "sudo bash /opt/tendies-alert/deploy/set-mail.sh"`: it asks for the Gmail address and app password (hidden), saves them and finishes setup. In production the server refuses to start without SMTP.
 3. Page changes: copy `public/` to the `gh-pages` branch and push.
 
 Secrets live only on the server. Never commit `.env` files or the database.

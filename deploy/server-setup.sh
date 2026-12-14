@@ -58,8 +58,8 @@ systemctl enable tendies-alert.service
 if ! grep -qE '^SMTP_HOST=.+' "$ETC/tendies-alert.env"; then
   echo
   echo "Mail isn't set up yet, so the service is not started (it refuses to take signups it can't confirm)."
-  echo "Fill in SMTP_* and MAIL_FROM:  sudo nano $ETC/tendies-alert.env"
-  echo "then run deploy.sh again."
+  echo "Set the Gmail account:  sudo bash $APP/deploy/set-mail.sh"
+  echo "(or fill in SMTP_* and MAIL_FROM in $ETC/tendies-alert.env and run deploy.sh again)"
   exit 0
 fi
 systemctl restart tendies-alert.service
